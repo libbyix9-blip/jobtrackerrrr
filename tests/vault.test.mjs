@@ -26,6 +26,12 @@ test('imports deduplicate stable IDs, ignore deleted records and never regress n
  const merged=mergeUpdates(old,incoming);assert.equal(merged.applications.length,1);assert.equal(merged.applications[0].status,'Interviewing');assert.equal(old.applications[0].status,'Interviewing');
 });
 
+test('resolved Gmail confirmations replace matching ambiguous review cards',()=>{
+ const current={applications:[],reviews:[{id:'gmail-message-1',source:'Gmail',kind:'confirmation',evidence:[{messageId:'message-1'}]}],dismissed:[]};
+ const incoming={applications:[{id:'gmail-message-1',company:'Example',title:'Analyst',status:'Applied',evidence:[{messageId:'message-1'}]}],reviews:[]};
+ const result=mergeUpdates(current,incoming);assert.equal(result.applications.length,1);assert.equal(result.reviews.length,0);
+});
+
 test('publication envelope rejects plaintext extras and unencrypted private key fields',()=>{assert.throws(()=>checkEnvelope({...created.vault,applications:[]}),/supported/);assert.throws(()=>checkEnvelope({...created.vault,publicKey:{...created.vault.publicKey,d:'private-material'}}),/unprotected/);assert.throws(()=>checkEnvelope({...created.vault,privateKey:{...created.vault.privateKey,password:'plaintext'}}),/unprotected/);});
 
 test("eight-character passphrases are accepted and shorter ones rejected",async()=>{await assert.rejects(createVault("short"),/at least 8/);const result=await createVault("testpass");const key=await unlockVault(result.vault,"testpass");assert.equal(key.extractable,false);});

@@ -30,12 +30,16 @@ export function parseMessage(message){
  else if(/(?:pleased to offer|offer of employment|formal offer|offer letter)/i.test(signal)){status='Offer';kind='offer';}
  else if(/(?:invite you .{0,50}interview|schedule .{0,50}interview|interview (?:invitation|availability|confirmation|with)|(?:^|\n)(?:re: )?interview\b|availability .{0,50}interview|next round|(?:phone|video|introductory) (?:screen|interview))/i.test(signal)){status='Interviewing';kind='interview';}
  else if(/(?:complete .{0,40}assessment|assessment invitation|take.home (?:exercise|assignment))/i.test(signal)){status='Assessment';kind='assessment';}
+ else if(/thank you for your interest in (?:the )?.{3,150}\s+position/i.test(signal)){status='Applied';kind='confirmation';}
  else if(/(?:reaching out|came across your (?:profile|background)|your (?:profile|background|experience) .{0,60}(?:impressed|fit|interest)|interested in .{0,50}(?:opportunity|role|position)|discuss .{0,50}(?:opportunity|role|position)|recruiting .{0,50}(?:role|position)|(?:availability|schedule|arrange) .{0,40}(?:recruiter|recruiting|introductory) (?:call|chat)|following up .{0,70}(?:interview|application|opportunity)|thank you for your interest|background check|reference check)/i.test(signal)){status='Recruiter Contact';kind='outreach';}
- else if(/(?:thank you|thanks) for (?:applying|submitting your application|your application)|submit(?:ting)? an? application|application (?:was )?(?:received|submitted|sent|confirmation)|received your (?:job )?application|(?:confirming|progress update|status update).{0,60}application|application.{0,80}(?:submitted|received|progress update|status update)|(?:you(?:'ve| have) applied|application was sent to)/i.test(signal)){status='Applied';kind='confirmation';}
+ else if(/(?:thank you|thanks) for (?:(?:taking the time to )?apply(?:ing)?|submitting your application|your application)|thank you for your interest in (?:the )?.{3,150}\s+position|submit(?:ting)? an? application|application (?:was )?(?:received|submitted|sent|confirmation)|received your (?:job )?application|(?:confirming|progress update|status update).{0,60}application|application.{0,80}(?:submitted|received|progress update|status update)|(?:you(?:'ve| have) applied|application was sent to)/i.test(signal)){status='Applied';kind='confirmation';}
  else return null;
  const pair=text.match(/(?:application for|applying for|interest in|applying to) (?:the )?(.{3,150}?) (?:role |position |job )?at ([^\n.!]{2,80})/i);
  const linkedinSent=text.match(/\byour application was sent to\s+([^\r\n.!?]{2,100})/i);
  const titleOnly=text.match(/\bposition of\s+(.{3,150}?)(?:\s*\(?(?:ID|#)\s*:|\s*,\s*\d{5,}|[.!?\n])/i)
+  ??text.match(/\brole of\s+(.{3,150}?)(?:\s+(?:at|here at)\s+|[.!?\n])/i)
+  ??text.match(/\binterest in (?:the )?(.{3,150}?)\s+position\b/i)
+  ??text.match(/\bapply to (?:the )?(.{3,150}?)\s+role\s+here at\b/i)
   ??text.match(/(?:application for|applying for|applying to|applied to|interest in) (?:the )?([^\n.!?]{3,150}?)\s+(?:role|position|job)\b/i)
   ??text.match(/\byou(?:'ve| have) applied to\s+([^.!?\n]{3,150})/i)
   ??text.match(/\bapplication for\s+([^.!?\n]{3,150}?)(?:\s+(?:was|is)\s+(?:submitted|received)|[.!?\n])/i)
@@ -45,12 +49,12 @@ export function parseMessage(message){
  // Some ATS templates name the role but omit the employer from the sentence.
  // Use only explicit employer names, including the sender display name/address.
  const evidenceText=text+' '+from;
- const brands=[['Snap',/\b(?:snapchat|snap inc\.?|snap hr)\b/i],['ALO',/\balo(?: yoga)?\b/i],['Anthropic',/\banthropic\b/i],['PwC',/\b(?:pwc|pricewaterhousecoopers)\b/i],['Control Risks',/\bcontrol risks\b/i],['OpenAI',/\bopenai\b/i],['ModSquad',/\bmodsquad\b/i],['CAA',/\bCAA\b|creative artists agency/i],['Kroll',/\bkroll\b/i],['K2 Integrity',/\bk2 integrity\b/i],['Deloitte',/\bdeloitte\b/i],['Amazon',/\bamazon\b/i]];
+ const brands=[['Snap',/\b(?:snapchat|snap inc\.?|snap hr)\b/i],['ALO',/\balo(?: yoga)?\b/i],['Anthropic',/\banthropic\b/i],['PwC',/\b(?:pwc|pricewaterhousecoopers)\b/i],['Control Risks',/\bcontrol risks\b/i],['OpenAI',/\bopenai\b/i],['ModSquad',/\bmodsquad\b/i],['CAA',/\bCAA\b|creative artists agency/i],['Kroll',/\bkroll\b/i],['K2 Integrity',/\bk2 integrity\b/i],['Deloitte',/\bdeloitte\b/i],['Amazon',/\bamazon\b/i],['Google',/\bgoogle\b/i],['Meta',/\bmeta\b/i],['The Sage Group',/\bthe sage group\b/i],['TorchStone Global',/\btorchstone global\b/i],['Yahoo',/\byahoo\b/i],['1X',/\b1x\b/i],['Harvey',/\bharvey\b/i],['Hinge',/\bhinge\b/i],['Accenture',/\baccenture\b/i]];
  const company=companyFromText||linkedinSent?.[1]?.trim().replace(/[\s,]+$/,'')||brands.find(([,pattern])=>pattern.test(evidenceText))?.[0]||'';
  const linkedinLines=text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
  const companyLine=linkedinSent?linkedinLines.findIndex(line=>norm(line)===norm(company)):-1;
  const linkedinTitle=companyLine>0?linkedinLines.slice(0,companyLine).reverse().find(line=>!/^your application was sent to\b/i.test(line)&&!/^libby,?\s+your application/i.test(line)&&!/^https?:\/\//i.test(line)):'';
- const title=(titleOnly?.[1]??pair?.[1]??linkedinTitle??'').replace(/\s+(?:role|position|job)$/i,'').replace(/\s+/g,' ').trim();
+ const title=(titleOnly?.[1]??pair?.[1]??linkedinTitle??'').replace(/\s+(?:role|position|job)$/i,'').replace(/\s+/g,' ').trim()||(kind==='confirmation'&&company?'Role title omitted from confirmation':'');
  const updatedAt=new Date(Number(message.internalDate)).toISOString();
  return {id:'gmail-'+message.id,company,title,status,kind,summary:subject.slice(0,2000),contact:from.slice(0,300),url:jobPostingUrl(message.payload),applicationUrl:applicationPageUrl(message.payload),updatedAt,appliedAt:kind==='confirmation'?updatedAt.slice(0,10):null,source:'Gmail',evidence:[{messageId:message.id,threadId:message.threadId,date:updatedAt}],reason:kind==='outreach'?'Incoming recruiting conversation. Confirm the employer and role; an application date is not assumed.':'Confirm the employer, role and whether this belongs to an existing application.'};
 }

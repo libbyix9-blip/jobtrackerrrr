@@ -23,7 +23,7 @@ Vault version 1 uses PBKDF2-SHA256 (600,000 iterations, random 16-byte salt), AE
 
 Gmail imports keep distinct roles separate, attach source-message links, and route uncertain role/date matches to review. Imports deduplicate stable record IDs; manual status edits and dismissed items survive repeated imports. Existing local CareerOS records/documents are not altered. Email bodies and attachments are not included in tracker snapshots.
 
-Checks run when you press Refresh Gmail, not on an unattended schedule. Keyword search and conservative rules can miss unusual messages. Up to 500 results are checked per click; larger checks continue on the next click. Google consent and API limits apply. See the setup guide for pagination, privacy and recovery behavior.
+Checks run when you press Refresh Gmail, not on an unattended schedule. Keyword search and conservative rules can miss unusual messages. Ten messages are checked per click to stay within Google’s query-cost quota; press Refresh Gmail again to continue until the scan is complete. Google consent and API limits apply. See the setup guide for pagination, privacy and recovery behavior.
 
 ## Development and publication
 
@@ -35,6 +35,6 @@ Node.js 24+, no dependency installation required:
 
 The build clears stale artifacts and packages an explicit public allowlist. It optionally adds only a structurally validated encrypted inbox envelope. GitHub Actions validates main pushes before Pages deployment; PRs validate without publishing.
 
-To prepare an encrypted import, keep the private plaintext JSON outside this checkout and run `node scripts/encrypt-import.mjs /absolute/path/careeros-sync-key.json /absolute/private/path/import.json`. The script writes only `inbox.enc.json`. Review its shape and repository diff before committing. Never print or commit decrypted data.
+To prepare an encrypted full import, keep the private plaintext JSON outside this checkout and run `node scripts/encrypt-import.mjs /absolute/path/careeros-sync-key.json /absolute/private/path/import.json`. For additive imports that preserve the existing encrypted snapshot, use `node scripts/encrypt-import.mjs --delta <unique-name>.enc.json /absolute/path/careeros-sync-key.json /absolute/private/path/import.json`. The delta writes an encrypted envelope under `inbox-updates/`; the site merges it into the unlocked browser vault. Never print or commit decrypted data.
 
 Each completed change gets a focused, validated commit and clean push. Verify the remote head and deployment separately.
