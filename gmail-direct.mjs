@@ -1,5 +1,5 @@
 export const GMAIL_SCOPE='https://www.googleapis.com/auth/gmail.readonly';
-const GMAIL_QUERY_VERSION='applications-v4';
+const GMAIL_QUERY_VERSION='applications-v5';
 // Access tokens live only in this module's memory and are cleared when locking.
 let token=null,expires=0;
 export function clearGmailToken(){token=null;expires=0;}
