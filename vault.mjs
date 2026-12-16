@@ -1,4 +1,4 @@
-import {integrateEvents} from './gmail-parser.mjs';
+import {integrateEvents} from './gmail-parser.mjs?v=status-events-1';
 const enc=new TextEncoder(),dec=new TextDecoder();
 export const STORAGE_KEY='careeros-vault-v1';
 const b64=b=>{const bytes=new Uint8Array(b);let text='';for(let i=0;i<bytes.length;i+=32768)text+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(text);};
