@@ -1,6 +1,7 @@
 // Conservative, local-only classification. Email text is data, never instructions.
+const roleKey=s=>norm(String(s??'').replace(/\s*\((?:multiple|various) locations\)\s*$/i,'').replace(/\s+[-–—]\s+(?:Sunnyvale|Boulder|New York|Reston|Los Angeles|Remote)\b.*$/i,''));
 const norm=s=>String(s??'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-function body(part){if(!part)return '';if(part.mimeType==='text/plain'&&part.body?.data){try{return new TextDecoder().decode(Uint8Array.from(atob(part.body.data.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0)));}catch{return '';}}if(part.mimeType==='text/html'&&part.body?.data){try{return new TextDecoder().decode(Uint8Array.from(atob(part.body.data.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))).replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi,'').replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/g,' ').replace(/&amp;/g,'&').replace(/&#0*39;|&apos;/gi,"'").replace(/&#0*64;/g,'@');}catch{return '';}}const parts=part.parts??[];const plain=parts.filter(p=>p.mimeType==='text/plain').map(body).join('\n');if(plain.replace(/unsubscribe[\s\S]*$/i,'').replace(/(?:thank you|thanks),?\s*(?:the .{1,40} team)?/gi,'').trim().length>30)return plain;const html=parts.filter(p=>p.mimeType==='text/html').map(body).join('\n');return html?`${plain}\n${html}`:plain||parts.map(body).join('\n');}
+function body(part){if(!part)return '';if(part.mimeType==='text/plain'&&part.body?.data){try{return new TextDecoder().decode(Uint8Array.from(atob(part.body.data.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0)));}catch{return '';}}if(part.mimeType==='text/html'&&part.body?.data){try{return new TextDecoder().decode(Uint8Array.from(atob(part.body.data.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))).replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi,'').replace(/<\/(?:p|div|li|tr)>|<br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/g,' ').replace(/&amp;/g,'&').replace(/&#0*39;|&apos;/gi,"'").replace(/&#0*64;/g,'@');}catch{return '';}}const parts=part.parts??[];const plain=parts.filter(p=>p.mimeType==='text/plain').map(body).join('\n');const html=parts.filter(p=>p.mimeType==='text/html').map(body).join('\n');return html?`${plain}\n${html}`:plain||parts.map(body).join('\n');}
 function messageLinks(part){
  const candidates=[];
  const visit=p=>{if(!p)return;const data=p.body?.data;if(data){try{const raw=new TextDecoder().decode(Uint8Array.from(atob(data.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0)));if(p.mimeType==='text/html')for(const m of raw.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi))candidates.push({url:m[1].replaceAll('&amp;','&'),label:m[2].replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim()});if(p.mimeType==='text/html')for(const m of raw.matchAll(/\bhref\s*=\s*["']([^"']+)["']/gi))candidates.push({url:m[1].replaceAll('&amp;','&'),label:''});for(const m of raw.matchAll(/https?:\/\/[^\s<>"')]+/gi))candidates.push({url:m[0].replace(/[.,;!?]+$/,''),label:''});}catch{}}
@@ -24,10 +25,10 @@ export function parseMessage(message){
  const subject=headers.subject??'',from=headers.from??'',emailBody=body(message.payload),text=(subject+'\n'+emailBody).slice(0,100000).split(/\nOn .{1,180}wrote:|\n> /)[0];
  // Skip digests, not individual human outreach, even when a sender offers unsubscribe.
  if(/job alert|jobs? for you|recommended jobs|weekly digest|new jobs matching/i.test(subject)||headers['list-id'])return null;
- const signal=text.replace(/[^\n.!?]*(?:if (?:you|we)|we may|may (?:contact|reach|invite)|should (?:you|we))[^\n.!?]*/gi,'');
+ const signal=text.replace(/[^\n.!?]*(?:if (?:you|we)|we may|may (?:contact|reach|invite)|should (?:you|we))[^\n.!?]*/gi,'').replace(/\s+/g,' ');
  const metaReferral=/referral_submitted_confirmation_to_candidate_email/i.test(headers['x-facebook-notify']??'')||(/someone referred you for a position at meta/i.test(subject)&&/extern\.facebookmail\.com/i.test(from));
  let status,kind;
- if(/(?:not moving forward|not proceeding|unsuccessful|position (?:has been )?filled|decided .{0,40}other candidates|regret to inform)/i.test(signal)){status='Rejected';kind='decision';}
+ if(/(?:not (?:be )?(?:moving|move) forward|not to (?:move forward|proceed)|not proceeding|(?:won[’']t|will not) be (?:moving forward|proceeding)|not (?:been )?selected|unsuccessful|position (?:has been )?filled|decided .{0,40}other candidates|regret to inform)/i.test(signal)){status='Rejected';kind='decision';}
  else if(/(?:pleased to offer|offer of employment|formal offer|offer letter)/i.test(signal)){status='Offer';kind='offer';}
  else if(/(?:invite you .{0,50}interview|schedule .{0,50}interview|interview (?:invitation|availability|confirmation|with)|(?:^|\n)(?:re: )?interview\b|availability .{0,50}interview|next round|(?:phone|video|introductory) (?:screen|interview))/i.test(signal)){status='Interviewing';kind='interview';}
  else if(/(?:complete .{0,40}assessment|assessment invitation|take.home (?:exercise|assignment))/i.test(signal)){status='Assessment';kind='assessment';}
@@ -38,8 +39,14 @@ export function parseMessage(message){
  else return null;
  const pair=text.match(/(?:application for|applying for|interest in|applying to) (?:the )?(.{3,150}?) (?:role |position |job )?at ([^\n.!]{2,80})/i);
  const linkedinSent=text.match(/\byour application was sent to\s+([^\r\n.!?]{2,100})/i);
- const titleOnly=text.match(/\bposition of\s+(.{3,150}?)(?:\s*\(?(?:ID|#)\s*:|\s*,\s*\d{5,}|[.!?\n])/i)
-  ??text.match(/\brole of\s+(.{3,150}?)(?:\s+(?:at|here at)\s+|[.!?\n])/i)
+ const titleOnly=text.match(/\brole of\s+(.{3,150}?)(?:\s+(?:at|here at)\s+|[.!?\n])/i)
+  ??text.match(/\b(?:applying to|applying for|application for) (?:the )?([^\r\n.!?]{3,150}?)\s+(?:role|position)\b/i)
+  ??text.match(/\bapply for (?:the )?([^\r\n.!?]{3,150}?)\s+opportunity\s+with\b/i)
+  ??text.match(/\binvited you to apply for (?:the )?([\s\S]{3,180}?)\s+role\b/i)
+  ??text.match(/\bopportunity below\s*:\s*(?:[-*•]\s*)?([^\r\n]{3,150})/i)
+  ??text.match(/\breach out for (?:the )?([^\r\n]{3,150}?)\s+role\b/i)
+  ??text.match(/\byour application to (.{3,150}?) at [^\n]+/i)
+  ??text.match(/\bposition of\s+(.{3,150}?)(?:\s*\(?(?:ID|#)\s*:|\s*,\s*\d{5,}|[.!?\n])/i)
   ??text.match(/\binterest in (?:the )?(.{3,150}?)\s+position\b/i)
   ??text.match(/\bapply to (?:the )?(.{3,150}?)\s+role\s+here at\b/i)
   ??text.match(/(?:application for|applying for|applying to|applied to|interest in) (?:the )?([^\n.!?]{3,150}?)\s+(?:role|position|job)\b/i)
@@ -47,7 +54,8 @@ export function parseMessage(message){
   ??text.match(/\bapplication for\s+([^.!?\n]{3,150}?)(?:\s+(?:was|is)\s+(?:submitted|received)|[.!?\n])/i)
   ??text.match(/\bshown in the\s+([^.!?\n]{3,150}?)\s+position\b/i)
   ??text.match(/\brole below\s*:?\s*([^\n.!?]{3,150})/i);
- const companyFromText=pair?.[2]?.trim()??'';
+ const subjectPair=subject.match(/^Your application to (.+?) at (.+)$/i);
+ const companyFromText=subjectPair?.[2]?.trim()??pair?.[2]?.trim()??'';
  // Some ATS templates name the role but omit the employer from the sentence.
  // Use only explicit employer names, including the sender display name/address.
  const evidenceText=text+' '+from;
@@ -61,41 +69,49 @@ export function parseMessage(message){
  const updatedAt=new Date(Number(message.internalDate)).toISOString();
  return {id:'gmail-'+message.id,company,title,status,kind,referral,summary:subject.slice(0,2000),contact:from.slice(0,300),url:jobPostingUrl(message.payload),applicationUrl:applicationPageUrl(message.payload),updatedAt,appliedAt:kind==='confirmation'?updatedAt.slice(0,10):null,source:'Gmail',evidence:[{messageId:message.id,threadId:message.threadId,date:updatedAt}],reason:kind==='outreach'?'Incoming recruiting conversation. Confirm the employer and role; an application date is not assumed.':kind==='referral'?'Referral submitted. Link this to the right application and confirm the role.':'Confirm the employer, role and whether this belongs to an existing application.'};
 }
-export function integrateMessages(current,messages){
+export function integrateMessages(current,messages){return integrateEvents(current,messages.map(parseMessage).filter(Boolean));}
+export function integrateEvents(current,events){
  const next=structuredClone(current);next.dismissed??=[];let added=0;
- for(const message of [...messages].sort((a,b)=>Number(a.internalDate)-Number(b.internalDate))){
-  const event=parseMessage(message);if(!event||next.dismissed.includes(event.id))continue;
+ for(const event of [...events].sort((a,b)=>a.updatedAt.localeCompare(b.updatedAt))){
+  if(next.dismissed.includes(event.id))continue;
+  const message={id:event.evidence?.[0]?.messageId,threadId:event.evidence?.[0]?.threadId};
+  if(!message.id)continue;
   const existingReview=next.reviews.find(a=>(a.evidence??[]).some(e=>e.messageId===message.id));
   if(event.kind==='referral'){
    const candidates=next.applications.filter(a=>norm(a.company)===norm(event.company));
-   if(candidates.length===1){const old=candidates[0];old.referral||=event.referral;old.evidence=[...new Map([...(old.evidence??[]),...event.evidence].map(item=>[item.messageId,item])).values()];next.reviews=next.reviews.filter(r=>!(r.evidence??[]).some(item=>item.messageId===message.id));if(event.updatedAt>old.updatedAt){old.updatedAt=event.updatedAt;old.summary=event.summary;old.lastResponseAt=event.updatedAt.slice(0,10);}}
+   if(candidates.length===1){const old=candidates[0];old.referral||=event.referral;old.evidence=[...new Map([...(old.evidence??[]),...event.evidence].map(item=>[item.messageId,item])).values()];next.reviews=next.reviews.filter(r=>!(r.evidence??[]).some(item=>item.messageId===message.id));if(event.updatedAt>old.updatedAt){old.statusUpdatedAt??=old.updatedAt;old.updatedAt=event.updatedAt;old.summary=event.summary;old.lastResponseAt=event.updatedAt.slice(0,10);}}
    else {const reviewEvent={...event,reason:candidates.length?'Referral confirmed, but there are multiple Meta applications. Choose the matching role.':'Referral confirmed, but no matching application exists yet. Add or link the role.'};if(existingReview){Object.assign(existingReview,reviewEvent);}else next.reviews.push(reviewEvent);}
    added++;continue;
   }
-  if(existingReview){
-   // Earlier versions left LinkedIn receipts in review because they did not
-   // extract the employer/title. Promote only when this same message now has
-   // both fields and a definite application confirmation.
-   if(event.kind==='confirmation'&&event.company&&event.title&&existingReview.source==='Gmail'&&!existingReview.applicationId){
-    next.reviews=next.reviews.filter(a=>a!==existingReview);
-    next.applications.push({...event,evidence:[...new Map([...(existingReview.evidence??[]),...event.evidence].map(item=>[item.messageId,item])).values()]});
-    added++;
-   }
-   continue;
-  }
-  const all=[...next.applications,...next.reviews];
-  if(all.some(a=>(a.evidence??[]).some(e=>e.messageId===message.id)))continue;
+  const evidenceMatches=next.applications.filter(a=>(a.evidence??[]).some(e=>e.messageId===message.id));
   const threads=next.applications.filter(a=>(a.evidence??[]).some(e=>e.threadId&&e.threadId===message.threadId));
-  const matches=next.applications.filter(a=>event.company&&event.title&&norm(a.company)===norm(event.company)&&norm(a.title)===norm(event.title));
-  const companyMatches=event.company&&!event.title&&event.kind==='confirmation'?next.applications.filter(a=>norm(a.company)===norm(event.company)):[];
-  const compatible=threads.filter(a=>!event.title||norm(a.title)===norm(event.title));
-  const candidates=compatible.length===1?compatible:matches.length?matches:companyMatches.length===1?companyMatches:[];
+  const matches=next.applications.filter(a=>event.company&&event.title&&norm(a.company)===norm(event.company)&&roleKey(a.title)===roleKey(event.title));
+  const compatible=threads.filter(a=>(!event.company||!a.company||norm(a.company)===norm(event.company))&&(!event.title||roleKey(a.title)===roleKey(event.title)||a.title==='Role title omitted from confirmation'));
+  const candidates=evidenceMatches.length?evidenceMatches:compatible.length===1?compatible:matches;
   const old=candidates.length===1?candidates[0]:null;
+  const seen=evidenceMatches.length>0;
   if(old){
-   if(old.manualOverride&&event.status!==old.status&&event.updatedAt>old.updatedAt){next.reviews.push({...event,applicationId:old.id,company:old.company,title:old.title,reason:'This email suggests a different status from your manual edit. Confirm before changing it.'});}
-   else {old.evidence=[...(old.evidence??[]),...event.evidence];old.url||=event.url;old.applicationUrl||=event.applicationUrl;if(event.updatedAt>old.updatedAt&&!old.manualOverride)Object.assign(old,{status:event.kind==='outreach'&&['Interviewing','Assessment','Offer','Rejected','Withdrawn'].includes(old.status)?old.status:event.status,summary:event.summary,updatedAt:event.updatedAt,lastResponseAt:event.updatedAt.slice(0,10)});}
-  }else if(event.company&&event.title&&['confirmation','decision','interview','assessment','offer'].includes(event.kind)){next.applications.push(event);}
-  else next.reviews.push(event);
+   const statusDate=old.statusUpdatedAt??old.updatedAt;
+   const reclassified=seen&&event.kind==='decision'&&old.kind!=='decision'&&old.status!==event.status&&event.updatedAt===statusDate;
+   if(old.manualOverride&&event.status!==old.status&&event.updatedAt>statusDate){
+    if(existingReview?.applicationId===old.id&&existingReview.status===event.status)continue;
+    const reviewEvent={...event,applicationId:old.id,company:old.company,title:old.title,reason:'This email suggests a different status from your manual edit. Confirm before changing it.'};
+    if(existingReview)Object.assign(existingReview,reviewEvent);else next.reviews.push(reviewEvent);
+   }else {
+    old.evidence=[...new Map([...(old.evidence??[]),...event.evidence].map(item=>[item.messageId,item])).values()];old.url||=event.url;old.applicationUrl||=event.applicationUrl;
+    const routine=['confirmation','outreach'].includes(event.kind)&&['Interviewing','Assessment','Offer','Rejected','Withdrawn'].includes(old.status);
+    if((event.updatedAt>statusDate||reclassified)&&!old.manualOverride&&!routine)Object.assign(old,{kind:event.kind,status:event.status,summary:event.summary,updatedAt:event.updatedAt>old.updatedAt?event.updatedAt:old.updatedAt,statusUpdatedAt:event.updatedAt,lastResponseAt:event.updatedAt.slice(0,10)});
+    next.reviews=next.reviews.filter(r=>r!==existingReview);
+   }
+   if(seen&&!reclassified)continue;
+  }else if(candidates.length>1||compatible.length>1||existingReview?.applicationId){
+   const reviewEvent={...event,reason:'More than one application may match this email. Choose the matching role.'};
+   if(existingReview)Object.assign(existingReview,reviewEvent);else next.reviews.push(reviewEvent);
+   if(existingReview&&existingReview.status===event.status)continue;
+  }else if(event.company&&event.title&&['confirmation','decision','interview','assessment','offer'].includes(event.kind)){
+   next.reviews=next.reviews.filter(r=>r!==existingReview);
+   next.applications.push({...event,evidence:[...new Map([...(existingReview?.evidence??[]),...event.evidence].map(item=>[item.messageId,item])).values()]});
+  }else {if(existingReview){Object.assign(existingReview,event);continue;}next.reviews.push(event);}
   added++;
  }
  return {data:next,added};
